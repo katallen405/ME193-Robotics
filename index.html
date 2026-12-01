@@ -543,6 +543,9 @@ root.each((d) => {
   byId.set(d.data.id, d);
   d.branch = d.depth === 0 ? 'root' : d.depth === 1 ? d.data.id : d.parent.branch;
   d.kids = d.children || null;
+});
+// Fold in a second pass: folding inside each() would stop it reaching the deeper rows.
+root.each((d) => {
   if (d.depth >= 2 && d.children) d.children = null; // start with sections showing, details folded
 });
 
