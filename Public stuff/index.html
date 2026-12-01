@@ -554,11 +554,13 @@ let selected = 'root';
 function measure() {
   const ctx = document.createElement('canvas').getContext('2d');
   const maxW = [];
-  root.each((d) => {
+  // Walk d.kids too, so folded rows still get a column position and width.
+  (function walk(d) {
     ctx.font = d.depth === 0 ? '700 17px "Instrument Sans", system-ui, sans-serif' : '600 15px "Instrument Sans", system-ui, sans-serif';
     d.w = Math.ceil(ctx.measureText(d.data.name).width) + PAD * 2 + (d.kids ? CHIP : 0);
     maxW[d.depth] = Math.max(maxW[d.depth] || 0, d.w);
-  });
+    (d.kids || d.children || []).forEach(walk);
+  })(root);
   colX = [0];
   for (let i = 1; i < maxW.length; i++) colX[i] = colX[i - 1] + maxW[i - 1] + GAP;
 }
