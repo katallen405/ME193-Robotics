@@ -20,6 +20,7 @@
     --cc: #2F55B5;
     --rl: #9A5B00;
     --il: #127A5A;
+    --pc: #8B3FA0;
     --on-c: #FFFFFF;
     --grid: rgba(20, 33, 61, .07);
   }
@@ -33,6 +34,7 @@
       --cc: #93B1FF;
       --rl: #F2C14E;
       --il: #5FD3A6;
+      --pc: #D6A3F0;
       --on-c: #0E1A3A;
       --grid: rgba(233, 238, 248, .06);
     }
@@ -164,6 +166,7 @@
       <li><button type="button" data-go="cc" style="--c: var(--cc)"><span class="sw"></span>Classical control</button></li>
       <li><button type="button" data-go="rl" style="--c: var(--rl)"><span class="sw"></span>Reinforcement learning</button></li>
       <li><button type="button" data-go="il" style="--c: var(--il)"><span class="sw"></span>Imitation learning</button></li>
+      <li><button type="button" data-go="pc" style="--c: var(--pc)"><span class="sw"></span>Perception and sensing</button></li>
       <li class="note"><span class="dash"></span>Related topic in another branch</li>
     </ul>
   </header>
@@ -195,12 +198,20 @@
 const DATA = {
   id: 'root',
   name: 'Robot control and learning',
-  def: 'Every way a robot can decide what to do. Classical control writes the rules from a model of the physics. Reinforcement learning discovers them through trial and reward. Imitation learning copies them from demonstrations. Real robots often mix all three.',
+  def: 'Every way a robot can decide what to do. Classical control writes the rules from a model of the physics. Reinforcement learning discovers them through trial and reward. Imitation learning copies them from demonstrations. Perception turns raw sensor data into the state and objects the other three work with. Real robots often mix all of them.',
   children: [
     {
       id: 'cc', name: 'Classical control',
       def: 'Designing a controller from a mathematical model of the robot. You write down how the system moves, then use math to choose inputs that make it behave, often with guarantees about stability and performance before the robot ever runs.',
       children: [
+        {
+          id: 'cc-basics', name: 'Control-theory basics',
+          def: 'The vocabulary every controller design starts from: what a feedback loop is, and the classical tools for analysing one before you move to state-space.',
+          children: [
+            { id: 'cc-loop', name: 'Open-loop vs closed-loop', def: 'Open-loop control sends a precomputed command and never checks the result, so it is simple but fragile. Closed-loop (feedback) control measures the output and corrects the command, which is what makes a robot robust to disturbances and model error.' },
+            { id: 'cc-tf', name: 'Transfer functions and frequency response', def: 'Describing a linear system by how it scales and delays sine waves of each frequency. Transfer functions come from the Laplace transform of the same equations as state-space; Bode plots and root locus then show stability margins and how gains move the poles.' },
+          ],
+        },
         {
           id: 'cc-model', name: 'System models',
           def: 'Equations that describe how the robot’s state changes over time. The workhorse is the state-space model ẋ = Ax + Bu, y = Cx, where x is the state, u is what you command, and y is what the sensors measure.',
@@ -233,6 +244,9 @@ const DATA = {
           children: [
             { id: 'cc-luen', name: 'Observers', def: 'A copy of the model that runs alongside the robot and corrects itself using the difference between predicted and measured outputs. If the system is observable, the estimate converges to the true state.' },
             { id: 'cc-kf', name: 'Kalman filter', def: 'The optimal estimator for linear systems with Gaussian noise. It blends the model’s prediction with each new measurement, weighting each by how much it can be trusted. Extended and unscented versions handle nonlinear robots.' },
+            { id: 'cc-ekf', name: 'Extended and unscented Kalman filters', def: 'Versions of the Kalman filter for nonlinear systems. The extended filter linearizes the model at each step; the unscented filter instead pushes a small set of sample points through the true nonlinear model, which is usually more accurate.' },
+            { id: 'cc-pf', name: 'Particle filters', def: 'Representing the belief about the state as many weighted samples (particles) rather than a single Gaussian. They handle strongly nonlinear or multi-peaked beliefs, such as a robot that could be in one of several places on a map, at a higher computing cost.' },
+            { id: 'cc-fuse', name: 'Sensor fusion', def: 'Combining several imperfect sensors, such as wheel encoders, an IMU, GPS and a camera, into one estimate better than any alone. Kalman-style filters do this by weighting each sensor by how noisy it is.' },
           ],
         },
         {
@@ -260,6 +274,33 @@ const DATA = {
             { id: 'cc-adapt', name: 'Adaptive control', def: 'Adjusting the controller’s parameters online as it measures how the system really behaves, for example after a robot picks up an unknown load. FACE’s online friction estimator applies a similar idea inside a learned system.' },
           ],
         },
+        {
+          id: 'cc-nonlin', name: 'Nonlinear control',
+          def: 'Control for systems where the linear model is not good enough, such as a robot arm swinging through large angles. The tools trade the clean guarantees of linear theory for ones that hold over a wider range.',
+          children: [
+            { id: 'cc-fbl', name: 'Feedback linearization', def: 'Using the model to cancel the nonlinear terms exactly, so the remaining system is linear and ordinary methods apply. Computed-torque control of a robot arm is the standard example. It relies on an accurate model.' },
+            { id: 'cc-lyap', name: 'Lyapunov methods', def: 'Proving stability without solving the equations: find an energy-like function that always decreases along the system’s motion. If one exists, the system settles. It is the main tool for nonlinear stability and for adaptive and robust designs.' },
+            { id: 'cc-smc', name: 'Sliding-mode control', def: 'Forcing the state onto a chosen surface with a fast, switching control law, then letting it slide to the goal. It is very robust to model error but can cause chattering, which smoothing the switching reduces.' },
+          ],
+        },
+        {
+          id: 'cc-wb', name: 'Whole-body and manipulator control',
+          def: 'Controlling robots with many joints and contacts as one coordinated system: arms that must follow a path while exerting force, and legged robots that must balance while they move.',
+          children: [
+            { id: 'cc-ctc', name: 'Computed-torque control', def: 'Using the arm’s dynamics model to compute the joint torques that would produce the motion you want, then adding feedback for what the model misses. It is feedback linearization applied to manipulators, and it needs good mass and inertia estimates.' },
+            { id: 'cc-osc', name: 'Operational-space control', def: 'Specifying the task in the space where it is natural, such as the hand’s position and force, and mapping it down to joint torques through the Jacobian. It lets you control the hand while the other joints handle secondary goals such as avoiding joint limits.' },
+            { id: 'cc-leg', name: 'Legged-robot control (ZMP, whole-body QP)', def: 'Keeping a walking robot balanced. The zero-moment point (ZMP) says where the ground reaction must act for the robot not to tip. Modern controllers solve a quadratic program (QP) every step to pick joint torques and contact forces that satisfy balance, friction and torque limits together.' },
+          ],
+        },
+        {
+          id: 'cc-prac', name: 'Practical issues',
+          def: 'Real-world details that textbook designs leave out and that often decide whether a controller works on hardware.',
+          children: [
+            { id: 'cc-sat', name: 'Actuator saturation and delays', def: 'Motors can only push so hard, and signals take time to travel. Saturation causes integral windup in PID controllers, and delays eat away stability margin, so both must be designed for rather than ignored.' },
+            { id: 'cc-disc', name: 'Discretization and sampling', def: 'Controllers run on computers at a fixed rate, not continuously. Sampling too slowly loses information and can destabilize a design that was fine on paper, so continuous designs are converted to discrete form and the loop rate is chosen to match the dynamics.' },
+            { id: 'cc-sysid', name: 'System identification', def: 'Getting the model from data instead of from first principles: excite the robot, record inputs and outputs, then fit the parameters of A, B and C, or of the dynamics. It is the bridge between a real robot and every model-based method here.' },
+          ],
+        },
       ],
     },
     {
@@ -283,6 +324,10 @@ const DATA = {
                 'How do you actually write what happens behind the scenes in RL?',
               ],
             },
+              { id: 'rl1b', name: 'Dynamic programming', def: 'Solving an MDP exactly when the model is known, by repeatedly applying the Bellman equation to compute the value of each state. Value iteration and policy iteration are the two classic algorithms, and it is the idea underneath both RL and LQR.' },
+              { id: 'rl1c', name: 'Monte Carlo and temporal-difference learning', def: 'Two ways to learn values from experience without a model. Monte Carlo waits until an episode ends and averages the actual returns; temporal-difference (TD) learning updates after every step using its own next estimate, so it learns faster and can handle tasks that never end.' },
+              { id: 'rl1d', name: 'Q-learning vs SARSA', def: 'Both learn action values with TD updates. Q-learning is off-policy: it learns the value of the best action while behaving some other way. SARSA is on-policy: it learns the value of what it actually does, which makes it more cautious when exploring is risky.' },
+              { id: 'rl1e', name: 'Exploration vs exploitation', def: 'Whether to use the best action found so far or to try something new that might be better. Common answers are epsilon-greedy (act randomly with small probability), optimism about untried actions, and bonuses for novelty.' },
           ],
         },
         {
@@ -302,6 +347,7 @@ const DATA = {
               def: 'Working backwards: from expert demonstrations, infer the reward function the expert seems to be optimizing, then use RL to optimize it. It is a bridge between imitation learning and RL.',
               q: ['What’s Inverse Reinforcement Learning? (2)'],
             },
+              { id: 'rl2c', name: 'Reward shaping', def: 'Adding intermediate rewards, such as progress toward the goal, to turn a hard sparse-reward problem into an easier one. Done carelessly the agent games it; potential-based shaping is the form guaranteed not to change which policy is best.' },
           ],
         },
         {
@@ -325,6 +371,7 @@ const DATA = {
               id: 'rl3c', name: 'Model-based RL',
               def: 'RL that learns a model of the dynamics from experience, then plans with it, often using model predictive control. It needs far less trial and error than model-free RL and sits halfway between learning and classical control.',
             },
+              { id: 'rl3d', name: 'Policy gradients and actor-critic', def: 'Adjusting the policy’s parameters directly in the direction that increases expected reward. Actor-critic methods pair that policy (the actor) with a learned value function (the critic) to cut the noise in the update. PPO and SAC are both in this family.' },
           ],
         },
         {
@@ -344,12 +391,25 @@ const DATA = {
                 'How do you train non-humanoid robots with little or no demonstration data for complex robots?',
               ],
             },
+              { id: 'rl4c', name: 'Domain randomization', def: 'Varying the simulator’s mass, friction, delays, lighting and sensor noise during training, so the policy learns to work across a whole range of worlds and the real robot looks like just another one.' },
+              { id: 'rl4d', name: 'Curriculum learning', def: 'Training on easy versions of the task first and making it harder as the agent improves, for example flat ground before rough terrain. It helps when the full task is too hard to ever get a reward on.' },
           ],
         },
         {
           id: 'rl5', name: 'Connections to classical control', qa: 'Reinforcement learning › 5',
           def: 'RL and optimal control solve the same problem from different ends: control assumes a model and derives the best actions, while RL learns them from experience. Reachability and observability reappear in RL as exploration and partial observability.',
           q: ['How does this compare to classical controls, like the observability matrix and reachability?'],
+        },
+        {
+          id: 'rl6', name: 'Beyond the basics',
+          def: 'Extensions of RL for settings the standard one-agent, learn-online, single-reward formulation does not fit.',
+          children: [
+            { id: 'rl6a', name: 'Safe RL', def: 'Learning while respecting constraints, such as never exceeding a joint torque or entering a forbidden region. Approaches include constrained optimization, penalties and a safety layer that overrides unsafe actions, since random exploration on a real robot can break it.' },
+            { id: 'rl6b', name: 'Offline RL', def: 'Learning a policy purely from a fixed dataset of past experience, with no new interaction. It is attractive for robots because data is expensive, but the policy must avoid actions the data does not cover. It is closely related to learning from demonstrations.' },
+            { id: 'rl6c', name: 'Multi-agent RL', def: 'Several agents learning at once in a shared world, cooperating or competing. Each agent’s environment includes the others, who keep changing, so learning is less stable than in the single-agent case.' },
+            { id: 'rl6d', name: 'Hierarchical RL', def: 'Layering decisions: a high-level policy picks sub-goals or skills, and low-level policies carry them out. It makes long tasks tractable and reuses skills across tasks.' },
+            { id: 'rl6e', name: 'RL from human feedback', def: 'Learning a reward model from people’s preferences, such as which of two behaviors they prefer, then optimizing against it. It is useful when the goal is easier to recognize than to write as a reward function.' },
+          ],
         },
       ],
     },
@@ -413,6 +473,8 @@ const DATA = {
                 'How do I learn more about UMI or other cool robot learning methods I hear about?',
               ],
             },
+              { id: 'il2d', name: 'Teleoperation', def: 'Driving the robot directly with a controller, leader arm, VR rig or spacemouse while recording what it senses and what you command. It produces demonstrations in the robot’s own body and action space, at the cost of operator skill and setup.' },
+              { id: 'il2e', name: 'Kinesthetic teaching', def: 'Physically guiding the robot arm through the task by hand while it records its joint positions. It is intuitive and needs no extra hardware, but it works best on compliant or gravity-compensated robots and is awkward for fast or whole-body motions.' },
           ],
         },
         {
@@ -501,6 +563,47 @@ const DATA = {
             'I like when we use LEGO to test IL, but I want to test more than driving.',
           ],
         },
+        {
+          id: 'il7', name: 'Modern policy architectures',
+          def: 'The model families behind today’s strongest learned robot policies, which extend plain behavior cloning to complex, multi-step, multimodal tasks.',
+          children: [
+            { id: 'il7a', name: 'Diffusion policy', def: 'Generating actions by starting from random noise and refining it step by step, conditioned on what the robot sees. It represents several equally good actions without averaging them and produces smooth trajectories, which is why it has become a strong default for manipulation.' },
+            { id: 'il7b', name: 'Action chunking (ACT)', def: 'Predicting a short sequence of future actions at once rather than one, then executing them. It reduces compounding error and jitter. ACT (Action Chunking with Transformers) was introduced with low-cost bimanual robots.' },
+            { id: 'il7c', name: 'Transformer policies', def: 'Using attention to read a history of observations, and sometimes language or goals, and output actions. They scale well with data and handle long context, so they are the backbone of many recent robot-learning systems.' },
+            { id: 'il7d', name: 'Vision-language-action models', def: 'Large pretrained models that take camera images plus a text instruction and output robot actions. They start from internet-scale knowledge, so they can follow new instructions and generalize to objects they have not seen, then are fine-tuned on robot data.' },
+            { id: 'il7e', name: 'Goal-conditioned policies', def: 'A single policy that is also told what to achieve, as an image, a pose or a sentence, so one model can do many tasks instead of one. It is a step toward general-purpose robots.' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'pc', name: 'Perception and sensing',
+      def: 'How a robot knows what is going on. The other branches assume the robot knows its state or can see enough to act; this one covers turning raw camera and sensor data into the state, objects and geometry that control and learning use.',
+      children: [
+        {
+          id: 'pc1', name: 'Computer vision for control',
+          def: 'Extracting from images the things a controller needs: what the objects are, where they are, and how far away.',
+          children: [
+            { id: 'pc1a', name: 'Object detection and pose estimation', def: 'Finding objects in an image and estimating their position and orientation, so a gripper knows where to go. Learned detectors give the object’s location in the image; pose estimators add its full 6-D position and orientation.' },
+            { id: 'pc1b', name: 'Depth and 3D sensing', def: 'Getting distance as well as colour: stereo cameras, depth sensors and lidar. Depth turns an image into a point cloud the robot can plan grasps and paths in.' },
+          ],
+        },
+        {
+          id: 'pc2', name: 'Learned state estimation',
+          def: 'Using neural networks to estimate state directly from raw sensor data, instead of hand-modelling every sensor. It is the learned counterpart of the Kalman filter and is often what feeds a learned policy.',
+          children: [
+            { id: 'pc2a', name: 'Visual odometry', def: 'Tracking how the robot has moved by following features between consecutive camera frames. It gives position without GPS but drifts over time, so it is usually combined with other sensors.' },
+            { id: 'pc2b', name: 'Learned visual representations', def: 'Pretrained image encoders, such as ResNets and vision transformers, that turn a camera frame into a compact feature vector for a policy. Good features can make a policy learn from far fewer demonstrations.' },
+          ],
+        },
+        {
+          id: 'pc3', name: 'Visual servoing',
+          def: 'Closing the feedback loop with a camera: the controller drives the robot to make what the camera sees match a target.',
+          children: [
+            { id: 'pc3a', name: 'Image-based servoing (IBVS)', def: 'Controlling directly on image features, such as moving the robot until a marker appears at the target pixel. It is robust to camera calibration errors, but the robot’s path in space can be awkward.' },
+            { id: 'pc3b', name: 'Position-based servoing (PBVS)', def: 'Estimating the target’s 3-D pose from the image, then controlling in Cartesian space. Paths are natural, but the result depends on an accurate camera calibration and pose estimate.' },
+          ],
+        },
       ],
     },
   ],
@@ -525,6 +628,21 @@ const LINKS = [
   ['cc-rob', 'rl4b', 'Both aim to survive model error'],
   ['cc-adapt', 'il3f', 'Both estimate unknown conditions online'],
   ['rl5', 'cc', 'Compares learning with model-based control'],
+  ['cc-lqr', 'rl1b', 'LQR is dynamic programming on linear dynamics'],
+  ['cc-sysid', 'rl3c', 'A learned dynamics model is system identification'],
+  ['cc-leg', 'rl4b', 'Legged robots are the classic sim-to-real case'],
+  ['cc-fbl', 'cc-ctc', 'Computed torque is feedback linearization for arms'],
+  ['rl4c', 'cc-rob', 'Both aim to survive model error'],
+  ['rl6b', 'il2', 'Offline RL learns from a fixed dataset, like demonstrations'],
+  ['rl6e', 'rl2', 'Learns the reward from human preferences'],
+  ['il7a', 'il3d', 'Diffusion handles multiple equally good actions'],
+  ['il7c', 'il3e', 'Attention over history gives a policy memory'],
+  ['il7d', 'il3c', 'Takes rich camera input plus language'],
+  ['pc2', 'cc-est', 'Same goal: infer the state from sensor data'],
+  ['pc3', 'cc-fb', 'Visual servoing is feedback with a camera'],
+  ['pc2b', 'il3c', 'Provides the features a policy sees'],
+  ['cc-fuse', 'pc2', 'Combining sensors, by filter or by network'],
+  ['rl1e', 'il2a', 'Both are about visiting informative states'],
 ];
 
 /* ------------------------------------------------------------------ */
