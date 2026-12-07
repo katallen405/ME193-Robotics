@@ -71,6 +71,45 @@ try {
   open.starts.forEach((_, i) => { const r = GW.runPolicy(open, i, clone); check('clone finishes (ends) start ' + i + ': ' + r.outcome, r.over); });
   const empty = GW.runPolicy(open, 0, GW.makePolicy([], false));
   check('an untrained policy does not reach the goal', empty.outcome !== 'goal');
+  // ---- memory (non-Markovian) ----
+  const H = (o, a) => GW.encStep(o, a);
+  const oa = { F: 1, L: 0, R: 0, G: 'A' }, ob = { F: 0, L: 0, R: 0, G: 'A' };
+  eq('encStep', H(oa, 'L'), '100AL');
+  eq('ctxKey whole attempt', GW.ctxKey(['100AL'], 3, false), '^100L');
+  eq('ctxKey last 1 of 2', GW.ctxKey(['000AF', '100AL'], 1, false), '100L');
+  eq('ctxKey drops goal', GW.stepKey('100AL', false), '100L');
+  // same reading, different earlier action -> different answer: a plain table cannot represent this
+  const mc = [
+    { obs: oa, action: 'L', src: 'expert', hist: [H(ob, 'F')] },
+    { obs: oa, action: 'R', src: 'expert', hist: [H(ob, 'L')] },
+  ];
+  const plain = GW.makePolicy(mc, false, 'nearest', 0);
+  check('plain table sees a conflict', GW.decide(plain, oa, [H(ob, 'F')]).conflict === true);
+  const mem1 = GW.makePolicy(mc, false, 'nearest', 1);
+  eq('memory 1 after forward -> left', GW.decide(mem1, oa, [H(ob, 'F')]).action, 'L');
+  eq('memory 1 after left -> right', GW.decide(mem1, oa, [H(ob, 'L')]).action, 'R');
+  eq('uses the memory level', GW.decide(mem1, oa, [H(ob, 'F')]).ctx, 1);
+  // an unseen history backs off to the plain reading
+  const bo = GW.decide(mem1, oa, [H(ob, 'R')]);
+  check('unseen history backs off to level 0', bo.ctx === 0 && bo.known === true);
+  // cards with no recorded history only count at level 0
+  const old = GW.makePolicy([{ obs: oa, action: 'R', src: 'expert' }], false, 'nearest', 3);
+  eq('old cards still work with memory on', GW.decide(old, oa, [H(ob, 'F')]).action, 'R');
+  // episodes record their history, and expert cards carry it
+  const eh = GW.newEpisode(open, 0); GW.advance(eh, open, 'F'); GW.advance(eh, open, 'F');
+  eq('episode history length', eh.hist.length, 2);
+  const ec = GW.expertCards(open, 0);
+  eq('expert cards carry growing history', [ec[0].hist.length, ec[3].hist.length], [0, 3]);
+  // full trajectory replays a demonstration exactly; so does a long memory
+  [Infinity, 3].forEach(k => open.starts.forEach((_, i) => {
+    const cards = GW.expertCards(open, i);
+    const r = GW.runPolicy(open, i, GW.makePolicy(cards, false, 'forward', k));
+    check('k=' + k + ' replays start ' + i + ' to the goal (' + r.outcome + ')', r.outcome === 'goal' && r.steps === cards.length);
+  }));
+  // a full-trajectory policy ignores a different start's history but still finishes by backing off
+  const two = GW.expertCards(open, 0);
+  const rf = GW.runPolicy(open, 1, GW.makePolicy(two, true, 'nearest', Infinity));
+  check('off-trajectory run ends cleanly', rf.over);
 } catch (e) { fails++; out.push('EXCEPTION ' + e.stack); }
 document.getElementById('out').textContent = (fails ? 'FAILED ' + fails : 'ALL PASSED') + ' (' + n + ' checks)\n' + out.join('\n');
 </script>

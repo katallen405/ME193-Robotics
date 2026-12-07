@@ -114,12 +114,13 @@ const GW = (function () {
   function newEpisode(map, startIdx) {
     const st = map.starts[startIdx % map.starts.length];
     return { s: { x: st.x, y: st.y, h: st.h }, steps: 0, bumps: 0, over: false, outcome: null,
-             seen: {}, startIdx: startIdx % map.starts.length };
+             seen: {}, hist: [], startIdx: startIdx % map.starts.length };
   }
 
   function advance(ep, map, action, opts) {
     opts = opts || {};
     if (ep.over) return ep;
+    ep.hist.push(encStep(sense(map, ep.s), action));   // what it sensed and did, kept for history-based policies
     const r = step(map, ep.s, action);
     ep.s = r.s;
     ep.steps += 1;
@@ -135,10 +136,11 @@ const GW = (function () {
   }
 
   /* Cards -> lookup table. Each entry counts the cards per action (and per ink: expert / dagger). */
-  function buildTable(cards, useGoal) {
+  function buildTable(cards, useGoal, keyFn) {
     const table = new Map();
     cards.forEach((c, i) => {
-      const k = key(c.obs, useGoal);
+      const k = keyFn ? keyFn(c) : key(c.obs, useGoal);
+      if (k === null) return;
       let e = table.get(k);
       if (!e) {
         e = { key: k, obs: { F: c.obs.F, L: c.obs.L, R: c.obs.R, G: c.obs.G },
@@ -164,8 +166,40 @@ const GW = (function () {
     return table;
   }
 
-  function makePolicy(cards, useGoal, fallback) {
-    return { table: buildTable(cards, useGoal), useGoal: !!useGoal, fallback: fallback || 'nearest', nCards: cards.length };
+
+  /* ---- Memory (non-Markovian policies) ----
+   * A card can also carry hist: the steps taken earlier in the same attempt, oldest first, each one a
+   * 5-character code (F L R as 0/1, goal bearing, action) such as "010AF".
+   * A policy with memory k looks up (the last k steps, what it senses now). k = Infinity means the
+   * whole attempt so far (a full trajectory). It tries the longest memory first and, if no card has
+   * that exact history, backs off to a shorter one, down to the plain reading (k = 0). */
+  function encStep(obs, action) { return '' + obs.F + obs.L + obs.R + obs.G + action; }
+  function stepKey(code, useGoal) { return useGoal ? code : code.slice(0, 3) + code.slice(4); }
+  /* The last j steps of hist as a key. A leading ^ means "this is the whole attempt from the start". */
+  function ctxKey(hist, j, useGoal) {
+    const part = hist.slice(Math.max(0, hist.length - j)).map(c => stepKey(c, useGoal)).join(',');
+    return (hist.length <= j ? '^' : '') + part;
+  }
+  function maxHist(cards) {
+    let m = 0;
+    cards.forEach(c => { if (Array.isArray(c.hist) && c.hist.length > m) m = c.hist.length; });
+    return m;
+  }
+  /* levels[j] is the table that uses the last j steps. Cards with no recorded history only count at level 0. */
+  function buildHistTables(cards, useGoal, k) {
+    const top = Math.min(k, maxHist(cards));
+    const levels = [buildTable(cards, useGoal)];
+    for (let j = 1; j <= top; j++) {
+      levels.push(buildTable(cards, useGoal, c =>
+        Array.isArray(c.hist) && c.hist.length >= j ? ctxKey(c.hist, j, useGoal) + '|' + key(c.obs, useGoal) : null));
+    }
+    return levels;
+  }
+
+  function makePolicy(cards, useGoal, fallback, k) {
+    k = k > 0 ? k : 0;
+    const levels = buildHistTables(cards, useGoal, k);
+    return { table: levels[0], levels: levels, k: k, useGoal: !!useGoal, fallback: fallback || 'nearest', nCards: cards.length };
   }
 
   function distance(obs, entryObs, useGoal) {
@@ -175,16 +209,22 @@ const GW = (function () {
   }
 
   /* What does the policy do for this observation?  known=false means no card had this reading. */
-  function decide(policy, obs) {
+  function decide(policy, obs, hist) {
+    if (policy.k > 0 && hist && hist.length) {
+      for (let j = Math.min(policy.levels.length - 1, hist.length); j >= 1; j--) {
+        const h = policy.levels[j].get(ctxKey(hist, j, policy.useGoal) + '|' + key(obs, policy.useGoal));
+        if (h) return { action: h.action, known: true, conflict: h.conflict, matched: h.key, ctx: j };
+      }
+    }
     const e = policy.table.get(key(obs, policy.useGoal));
-    if (e) return { action: e.action, known: true, conflict: e.conflict, matched: e.key };
-    if (policy.fallback === 'forward' || policy.table.size === 0) return { action: 'F', known: false, conflict: false, matched: null };
+    if (e) return { action: e.action, known: true, conflict: e.conflict, matched: e.key, ctx: 0 };
+    if (policy.fallback === 'forward' || policy.table.size === 0) return { action: 'F', known: false, conflict: false, matched: null, ctx: 0 };
     let best = null, bd = 99;
     policy.table.forEach(en => {
       const d = distance(obs, en.obs, policy.useGoal);
       if (d < bd || (d === bd && en.total > best.total) || (d === bd && en.total === best.total && en.key < best.key)) { best = en; bd = d; }
     });
-    return { action: best.action, known: false, conflict: false, matched: best.key };
+    return { action: best.action, known: false, conflict: false, matched: best.key, ctx: 0 };
   }
 
   /* A scripted expert that sees the whole map (shortest path over position and heading).
@@ -218,7 +258,7 @@ const GW = (function () {
     while (!ep.over) {
       const a = expertAction(map, ep.s);
       if (a === null) break;
-      cards.push({ obs: sense(map, ep.s), action: a, src: 'expert', step: ep.steps + 1, pos: { x: ep.s.x, y: ep.s.y, h: ep.s.h } });
+      cards.push({ obs: sense(map, ep.s), action: a, src: 'expert', hist: ep.hist.slice(), step: ep.steps + 1, pos: { x: ep.s.x, y: ep.s.y, h: ep.s.h } });
       advance(ep, map, a);
     }
     return cards;
@@ -227,7 +267,7 @@ const GW = (function () {
   function runPolicy(map, startIdx, policy) {
     const ep = newEpisode(map, startIdx);
     while (!ep.over) {
-      const d = decide(policy, sense(map, ep.s));
+      const d = decide(policy, sense(map, ep.s), ep.hist);
       advance(ep, map, d.action, { detectLoops: true });
     }
     return ep;
@@ -235,6 +275,6 @@ const GW = (function () {
 
   return { DX, DY, ACTIONS, ACTION_WORD, BEARINGS, BEARING_WORD, MAX_STEPS, LOOP_VISITS, MAPS, parseMap,
            blocked, bearing, sense, key, allObs, step, atGoal, newEpisode, advance, buildTable,
-           makePolicy, decide, expertAction, expertCards, runPolicy };
+           encStep, stepKey, ctxKey, maxHist, buildHistTables, makePolicy, decide, expertAction, expertCards, runPolicy };
 })();
 if (typeof module !== 'undefined') module.exports = GW;

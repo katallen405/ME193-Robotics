@@ -49,14 +49,31 @@
   .ex { color:var(--expert); font-weight:700; } .dg { color:var(--dagger); font-weight:700; }
   .guess { font-style:italic; color:var(--mute); }
   .subhead { margin:10px 0 3px; font-size:13px; }
-  #cardwrap { max-height:170px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
-  #cardlist td, #cardlist th { font-size:12px; padding:2px 6px; }
-  #cardlist td:nth-child(5) { white-space:normal; }
-  #cardlist td.x { width:26px; text-align:center; }
+  #trajwrap { max-height:380px; overflow-y:auto; padding-right:2px; }
+  .traj { margin:0 0 10px; overflow-x:auto; border:1px solid var(--line); border-radius:6px; }
+  .trajtbl { width:auto; border-collapse:collapse; font-size:12px; }
+  .trajtbl th, .trajtbl td { padding:3px 4px; border:1px solid #eceff2; text-align:center; white-space:nowrap; vertical-align:middle; }
+  .trajtbl th { position:static; background:#f1f4f7; color:var(--mute); font-weight:600; }
+  .trajtbl th.tid { text-align:left; background:#fff; color:var(--ink); min-width:86px; padding:4px 8px; position:sticky; left:0; z-index:1; border-right:2px solid var(--line); }
+  .trajtbl th.corner { background:#fff; position:sticky; left:0; z-index:1; border-right:2px solid var(--line); }
+  .trajtbl td.hl, .trajtbl th.hl { outline:2px solid #ea580c; outline-offset:-2px; }
+  .sq { display:inline-block; width:17px; height:17px; line-height:17px; border-radius:3px; font-size:10px; font-weight:700; margin:0 1px; background:#e6f6ec; color:#15803d; }
+  .sq.b { background:var(--bad); color:#fff; }
+  .gl { display:block; font-size:10px; color:var(--mute); }
+  td.act b { font-size:15px; line-height:1; display:block; }
+  td.act .w { font-size:10px; display:block; }
+  td.act.ex { color:var(--expert); } td.act.dg { color:var(--dagger); }
+  td.act button.del { display:block; margin:0 auto; font-size:12px; }
+  details.sum { margin-top:10px; }
+  details.sum > summary { font-weight:600; }
   button.del { border:0; background:none; color:#9aa5b1; cursor:pointer; font-size:15px; line-height:1; padding:0 4px; }
   button.del:hover { color:var(--bad); }
   #hist td, #hist th { font-size:12px; }
   .stale { background:#fff7ed; border:1px solid #fdba74; color:#9a3412; padding:5px 8px; border-radius:6px; margin:6px 0; font-size:13px; }
+  .memrow input[type=range] { width:150px; vertical-align:middle; }
+  #ladder td, #ladder th { font-size:12px; white-space:normal; }
+  #ladder tr.used td { background:#dcfce7; }
+  #ladder tr.miss td { color:#9aa5b1; }
   details summary { cursor:pointer; color:var(--mute); }
 </style>
 </head>
@@ -99,12 +116,16 @@
         <label>Room <select id="map"></select></label>
         <label><input type="checkbox" id="useGoal"> Robot also senses which way the goal is</label>
       </div>
+      <div class="row memrow">
+        <label title="0 = react only to what the sensors say right now (a plain lookup table). Higher = also remember the last few steps. The far right end = remember the whole attempt since the start.">Memory <input type="range" id="mem" min="0" max="9" value="0"> <b id="memlabel"></b></label>
+      </div>
+      <div class="small" id="memnote" style="margin-bottom:4px"></div>
       <div id="demoBox">
-        <p class="small" style="margin:0">You are the expert. Every key press records one card (what the robot sensed, what you did). Do several starts.</p>
+        <p class="small" style="margin:0">You are the expert. Every key press records one observation (what the robot sensed, what you did). Do several starts.</p>
       </div>
       <div id="runBox" style="display:none">
         <div class="row">
-          <label><input type="checkbox" id="dagger" checked> Taking over with a key adds a correction card</label>
+          <label><input type="checkbox" id="dagger" checked> Taking over with a key adds a correction observation</label>
         </div>
         <div class="row">
           <label>If it has never seen this reading <select id="fallback">
@@ -119,28 +140,37 @@
     </div>
 
     <div class="panel">
-      <h2>The cards (grouped by what the robot sensed)</h2>
+      <h2>The observations</h2>
       <div class="small" id="counts" style="margin-bottom:4px"></div>
-      <div id="tablewrap"><table id="tbl"></table></div>
-      <h3 class="subhead">Every card, newest first <span class="small">(point at a row to see where it was recorded, click &times; to delete a bad example)</span></h3>
-      <div id="cardwrap"><table id="cardlist"><thead><tr><th>#</th><th>Sensed</th><th>Did</th><th>Type</th><th>From</th><th></th></tr></thead><tbody></tbody></table></div>
-      <p class="small" style="margin:6px 0 0"><span class="ex">Blue</span> counts are your demonstrations, <span class="dg">orange</span> counts are corrections you made while the clone ran. Yellow row = the reading right now.</p>
+      <p class="small" style="margin:0 0 6px">One table per attempt (trajectory). <b>Top row:</b> the step. <b>Middle:</b> what the robot sensed (<span class="sq b">F</span> red = blocked, <span class="sq">F</span> green = free; Front, Left, Right). <b>Bottom:</b> what was done there (<span class="ex">blue</span> = your demonstration, <span class="dg">orange</span> = a correction you made while the clone ran). Point at a step to see where it was recorded; click &times; to delete a bad one.</p>
+      <div id="trajwrap"><div id="trajs"></div></div>
       <div class="row">
-        <button class="act" id="dl">Save cards</button>
-        <label class="small">Load cards <input type="file" id="ld" accept=".json"></label>
-        <button class="act" id="clear">Clear all cards</button>
-        <button class="link" id="sample" title="For the instructor: adds cards from a scripted expert that sees the whole map">Add scripted expert cards (instructor)</button>
+        <button class="act" id="dl">Save observations</button>
+        <label class="small">Load observations <input type="file" id="ld" accept=".json"></label>
+        <button class="act" id="clear">Clear all observations</button>
+        <button class="link" id="sample" title="For the instructor: adds observations from a scripted expert that sees the whole map">Add scripted expert observations (instructor)</button>
       </div>
       <div class="stale" id="stale" style="display:none"></div>
       <div class="row">
-        <button class="act primary" id="train">Train: build the table from the cards</button>
+        <button class="act primary" id="train">Train: build the table from the observations</button>
         <span class="small" id="trainnote"></span>
       </div>
+      <details class="sum" id="sum">
+        <summary>Summary by sensor reading (what the clone will do)</summary>
+        <div id="ladderBox" style="display:none">
+          <h3 class="subhead">What it looks up right now <span class="small">(longest memory first; if no observation has that exact history it backs off to a shorter one)</span></h3>
+          <table id="ladder"></table>
+          <div class="small" id="ladderNote" style="margin:3px 0 6px"></div>
+          <h3 class="subhead">Readings alone <span class="small">(memory 0, the last resort)</span></h3>
+        </div>
+        <div id="tablewrap"><table id="tbl"></table></div>
+        <p class="small" style="margin:6px 0 0"><span class="ex">Blue</span> counts are your demonstrations, <span class="dg">orange</span> counts are corrections you made while the clone ran. Yellow row = the reading right now.</p>
+      </details>
     </div>
 
     <div class="panel">
       <h2>Attempts</h2>
-      <table id="hist"><thead><tr><th>#</th><th>Who</th><th>Room</th><th>Start</th><th>Result</th><th>Steps</th><th>Bumps</th><th>Cards</th></tr></thead><tbody></tbody></table>
+      <table id="hist"><thead><tr><th>#</th><th>Who</th><th>Room</th><th>Start</th><th>Result</th><th>Steps</th><th>Bumps</th><th>Observations</th></tr></thead><tbody></tbody></table>
       <button class="link" id="clearhist">Clear attempts</button>
     </div>
   </div>
@@ -154,9 +184,12 @@
   const CELL = 40;
   const STORE = 'bc-gridworld-cards';
 
-  const S = { mapIdx: 0, startIdx: 0, ep: null, cards: [], mode: 'demo', policy: null,
+  const MEM_FULL = 9;   // far right of the memory slider = the whole attempt so far
+  const S = { mem: 0, mapIdx: 0, startIdx: 0, ep: null, cards: [], mode: 'demo', policy: null,
               running: false, timer: null, hist: [], useGoal: false, fallback: 'nearest', rev: 0, walkCount: 0, hover: null };
   const map = () => GW.MAPS[S.mapIdx];
+  const memK = () => S.mem >= MEM_FULL ? Infinity : S.mem;
+  const memLabel = (m) => m === 0 ? 'none (plain table)' : m >= MEM_FULL ? 'full trajectory' : 'last ' + m + (m === 1 ? ' step' : ' steps');
 
   try { const saved = JSON.parse(localStorage.getItem(STORE) || '[]'); if (Array.isArray(saved)) S.cards = saved.filter(validCard); } catch (e) {}
   S.walkCount = S.cards.reduce((m, c) => Math.max(m, +c.walk || 0), 0);
@@ -198,7 +231,7 @@
     if (source === 'expert' || source === 'dagger') {
       if (!S.ep.walk) S.ep.walk = ++S.walkCount;
       S.cards.push({ obs: obs, action: action, src: source, walk: S.ep.walk, room: map().name, start: S.ep.startIdx + 1,
-                     step: S.ep.steps + 1, pos: { x: S.ep.s.x, y: S.ep.s.y, h: S.ep.s.h } });
+                     hist: S.ep.hist.slice(), step: S.ep.steps + 1, pos: { x: S.ep.s.x, y: S.ep.s.y, h: S.ep.s.h } });
       persist();
     }
     GW.advance(S.ep, map(), action, { detectLoops: S.mode === 'run' });
@@ -209,7 +242,7 @@
   function cloneTick() {
     if (!S.policy) { say('Press <b>Train</b> first.', 'warn'); stopRun(); return; }
     if (S.ep.over) { stopRun(); return; }
-    const d = GW.decide(S.policy, obsNow());
+    const d = GW.decide(S.policy, obsNow(), S.ep.hist);
     act(d.action, 'clone');
     if (S.ep.over) stopRun();
   }
@@ -227,11 +260,12 @@
   }
 
   function train() {
-    if (S.cards.length === 0) { say('There are no cards yet. Use tab 1 to demonstrate first.', 'warn'); return; }
-    S.policy = GW.makePolicy(S.cards, S.useGoal, S.fallback);
+    if (S.cards.length === 0) { say('There are no observations yet. Use tab 1 to demonstrate first.', 'warn'); return; }
+    S.policy = GW.makePolicy(S.cards, S.useGoal, S.fallback, memK());
+    S.policy.mem = S.mem;
     S.policy.nCards = S.cards.length;
     S.policy.rev = S.rev;
-    say('Trained on ' + S.cards.length + ' cards. The table is built.', 'ok');
+    say('Trained on ' + S.cards.length + ' observations. Memory: ' + memLabel(S.mem) + '. The table is built.', 'ok');
     render();
   }
 
@@ -292,11 +326,11 @@
 
   function renderTable() {
     const useGoal = S.useGoal;
-    const live = GW.buildTable(S.cards, useGoal);              // what the cards say now
+    const live = GW.buildTable(S.cards, useGoal);              // what the observations say now
     const pol = S.policy && S.policy.useGoal === useGoal ? S.policy : null;   // what the trained policy does
     const cur = GW.key(obsNow(), useGoal);
     let rows = '<thead><tr><th>Front</th><th>Left</th><th>Right</th>' + (useGoal ? '<th>Goal</th>' : '') +
-               '<th>Cards: fwd / left / right</th>' + (S.mode === 'run' ? '<th>Clone does</th>' : '') + '</tr></thead><tbody>';
+               '<th>Observations: fwd / left / right</th>' + (S.mode === 'run' && S.mem === 0 ? '<th>Clone does</th>' : '') + '</tr></thead><tbody>';
     let seenReadings = 0;
     GW.allObs(useGoal).forEach(o => {
       const k = GW.key(o, useGoal), e = live.get(k);
@@ -307,9 +341,9 @@
         const x = e.ink[a];
         return '<span class="ex">' + x.expert + '</span>' + (x.dagger ? '+<span class="dg">' + x.dagger + '</span>' : '');
       };
-      let cards = e ? ink('F') + ' / ' + ink('L') + ' / ' + ink('R') + (e.conflict ? ' <span class="warn" title="Different actions for the same reading">conflict</span>' : '') : 'no cards';
+      let cards = e ? ink('F') + ' / ' + ink('L') + ' / ' + ink('R') + (e.conflict ? ' <span class="warn" title="Different actions for the same reading">conflict</span>' : '') : 'none';
       let does = '';
-      if (S.mode === 'run') {
+      if (S.mode === 'run' && S.mem === 0) {
         if (!pol) does = '<span class="small">train first</span>';
         else {
           const d = GW.decide(pol, o);
@@ -317,42 +351,105 @@
         }
       }
       rows += '<tr class="' + (k === cur ? 'cur ' : '') + (e ? '' : 'unseen') + '" data-k="' + k + '">' + cell(o.F) + cell(o.L) + cell(o.R) +
-              (useGoal ? '<td>' + GW.BEARING_WORD[o.G] + '</td>' : '') + '<td>' + cards + '</td>' + (S.mode === 'run' ? '<td>' + does + '</td>' : '') + '</tr>';
+              (useGoal ? '<td>' + GW.BEARING_WORD[o.G] + '</td>' : '') + '<td>' + cards + '</td>' + (S.mode === 'run' && S.mem === 0 ? '<td>' + does + '</td>' : '') + '</tr>';
     });
     $('tbl').innerHTML = rows + '</tbody>';
+    renderLadder(pol);
     const total = GW.allObs(useGoal).length;
-    $('counts').textContent = S.cards.length + ' cards covering ' + seenReadings + ' of ' + total + ' possible readings.';
+    $('counts').textContent = S.cards.length + ' observations covering ' + seenReadings + ' of ' + total + ' possible readings.';
     const wrap = $('tablewrap'), tr = $('tbl').querySelector('tr.cur');
     if (tr) { const t = tr.offsetTop - 60; if (tr.offsetTop < wrap.scrollTop + 30 || tr.offsetTop > wrap.scrollTop + wrap.clientHeight - 30) wrap.scrollTop = Math.max(0, t); }
     const st = $('stale');
     if (S.mode === 'run' && S.policy) {
-      if (S.policy.useGoal !== useGoal) { st.style.display = 'block'; st.textContent = 'The goal-sensor setting changed since training. Press Train again.'; }
-      else if (S.policy.rev !== S.rev) { st.style.display = 'block'; st.textContent = 'The cards have changed since the last Train (' + S.cards.length + ' now, ' + S.policy.nCards + ' then). The clone is still using the old table. Press Train to update it.'; }
+      if (S.policy.mem !== S.mem) { st.style.display = 'block'; st.textContent = 'The memory setting changed since training. Press Train again.'; }
+      else if (S.policy.useGoal !== useGoal) { st.style.display = 'block'; st.textContent = 'The goal-sensor setting changed since training. Press Train again.'; }
+      else if (S.policy.rev !== S.rev) { st.style.display = 'block'; st.textContent = 'The observations have changed since the last Train (' + S.cards.length + ' now, ' + S.policy.nCards + ' then). The clone is still using the old table. Press Train to update it.'; }
       else st.style.display = 'none';
     } else st.style.display = 'none';
   }
 
-  function readingText(o) {
-    const w = (b) => b ? 'blocked' : 'free';
-    return 'F ' + w(o.F) + ', L ' + w(o.L) + ', R ' + w(o.R) + (S.useGoal ? ', goal ' + GW.BEARING_WORD[o.G] : '');
+  // ---------- memory: the lookup ladder ----------
+  let histCache = null;
+  function histLevels() {
+    if (!histCache || histCache.rev !== S.rev || histCache.g !== S.useGoal || histCache.m !== S.mem)
+      histCache = { rev: S.rev, g: S.useGoal, m: S.mem, levels: GW.buildHistTables(S.cards, S.useGoal, memK()) };
+    return histCache.levels;
   }
-  function fromText(c) {
-    if (!c.walk) return '<span class="small">unknown</span>';
-    return 'Walk ' + c.walk + (c.step ? ', step ' + c.step : '') + (c.room && S.manyRooms ? ' <span class="small">(' + c.room + ')</span>' : '');
+  function stepText(code) {
+    const b = [code[0] === '1' && 'front', code[1] === '1' && 'left', code[2] === '1' && 'right'].filter(Boolean);
+    return (b.length ? b.join('+') + ' blocked' : 'all clear') + (S.useGoal ? ', goal ' + GW.BEARING_WORD[code[3]] : '') + ' &rarr; <b>' + GW.ACTION_WORD[code[4]] + '</b>';
   }
-  function renderCardList() {
-    const body = $('cardlist').querySelector('tbody');
-    S.manyRooms = new Set(S.cards.map(c => c.room).filter(Boolean)).size > 1;
-    let html = '';
-    for (let i = S.cards.length - 1; i >= 0; i--) {
-      const c = S.cards[i];
-      html += '<tr data-i="' + i + '"><td>' + (i + 1) + '</td><td>' + readingText(c.obs) + '</td><td><b>' + GW.ACTION_WORD[c.action] + '</b></td>' +
-              '<td class="' + (c.src === 'dagger' ? 'dg' : 'ex') + '">' + (c.src === 'dagger' ? 'correction' : 'demo') + '</td>' +
-              '<td>' + fromText(c) + '</td>' +
-              '<td class="x"><button class="del" data-i="' + i + '" title="Delete this card" aria-label="Delete card ' + (i + 1) + '">&times;</button></td></tr>';
+  function memText(hist, j) {
+    if (j === 0) return '<span class="small">nothing</span>';
+    const part = hist.slice(hist.length - j);
+    const shown = part.slice(-4).map(stepText).join('; ');
+    return (j > 4 ? '<span class="small">&hellip; ' + (j - 4) + ' earlier, then</span> ' : '') + shown + (hist.length <= j ? ' <span class="small">(from the start)</span>' : '');
+  }
+  function renderLadder(pol) {
+    const box = $('ladderBox');
+    if (S.mem === 0) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    const levels = histLevels(), hist = S.ep.hist, o = obsNow(), g = S.useGoal;
+    const top = Math.min(levels.length - 1, hist.length);
+    let used = -1;
+    if (S.mode === 'run' && pol && pol.mem === S.mem) used = GW.decide(pol, o, hist).ctx;
+    else for (let j = top; j >= 0 && used < 0; j--) if (levels[j].get((j ? GW.ctxKey(hist, j, g) + '|' : '') + GW.key(o, g))) used = j;
+    let rows = '<thead><tr><th>Memory</th><th>Observations: fwd / left / right</th><th>Result</th></tr></thead><tbody>';
+    for (let j = top; j >= 0; j--) {
+      const e = levels[j].get((j ? GW.ctxKey(hist, j, g) + '|' : '') + GW.key(o, g));
+      const ink = (a) => e.ink[a].expert + (e.ink[a].dagger ? '+' + e.ink[a].dagger : '');
+      const res = e ? GW.ACTION_WORD[e.action] + (e.conflict ? ' <span class="warn">conflict</span>' : '') : (j === 0 ? 'no observation: guesses' : 'never seen');
+      rows += '<tr class="' + (j === used ? 'used' : e ? '' : 'miss') + '"><td>' + memText(hist, j) + '</td><td>' + (e ? ink('F') + ' / ' + ink('L') + ' / ' + ink('R') : 'none') + '</td><td>' + res + (j === used ? ' &larr; used' : '') + '</td></tr>';
     }
-    body.innerHTML = html || '<tr><td colspan="6" class="small">No cards yet.</td></tr>';
+    $('ladder').innerHTML = rows + '</tbody>';
+    const nTop = levels.length - 1;
+    $('ladderNote').textContent = hist.length === 0 ? 'Start of an attempt: no history yet, so only the reading itself counts.' :
+      nTop === 0 ? 'None of the observations has a recorded history (they were made before memory existed). Record new ones.' :
+      levels[nTop].size + ' different situations are remembered at the longest memory (' + nTop + ' steps), against ' + levels[0].size + ' plain readings.';
+  }
+  function renderMem() {
+    $('memlabel').textContent = memLabel(S.mem);
+    $('memnote').textContent = S.mem === 0 ? 'The robot reacts only to what its sensors say right now (a Markov policy).' :
+      S.mem >= MEM_FULL ? 'The robot remembers everything it has sensed and done since the start of the attempt. It can replay a demonstration it saw exactly, but once it drifts off every demonstrated path it falls back to shorter memories.' :
+      'The robot also remembers its last ' + S.mem + (S.mem === 1 ? ' step' : ' steps') + ' (what it sensed and did). The same reading can now lead to different actions depending on how it got there.';
+  }
+
+  const ARROW = { F: '&uarr;', L: '&#8624;', R: '&#8625;' };   // forward, turn left then step, turn right then step
+  function sensorCells(o) {
+    const sq = (l, b) => '<span class="sq' + (b ? ' b' : '') + '">' + l + '</span>';
+    return sq('F', o.F) + sq('L', o.L) + sq('R', o.R) + (S.useGoal ? '<span class="gl">goal ' + GW.BEARING_WORD[o.G] + '</span>' : '');
+  }
+  function renderTrajectories() {
+    S.manyRooms = new Set(S.cards.map(c => c.room).filter(Boolean)).size > 1;
+    // one group per trajectory (walk), in the order recorded; cards with no walk id share one group
+    const groups = [], byId = {};
+    S.cards.forEach((c, i) => {
+      const id = c.walk || 0;
+      if (!(id in byId)) { byId[id] = { id: id, items: [] }; groups.push(byId[id]); }
+      byId[id].items.push(i);
+    });
+    let html = '';
+    for (let g = groups.length - 1; g >= 0; g--) {       // newest trajectory first
+      const grp = groups[g], first = S.cards[grp.items[0]];
+      const label = grp.id ? 'Trajectory ' + grp.id : 'Older observations';
+      const sub = first.room && grp.id ? '<br><span class="small">' + first.room + (first.start ? ', start ' + first.start : '') + '</span>' : '';
+      let top = '<tr><th class="corner"></th>', mid = '<tr><th class="tid" rowspan="2">' + label + sub + '</th>', bot = '<tr>';
+      grp.items.forEach((i, n) => {
+        const c = S.cards[i], dg = c.src === 'dagger';
+        top += '<th data-i="' + i + '">' + (c.walk && c.step ? c.step : i + 1) + '</th>';
+        mid += '<td data-i="' + i + '">' + sensorCells(c.obs) + '</td>';
+        bot += '<td class="act ' + (dg ? 'dg' : 'ex') + '" data-i="' + i + '" title="' + (dg ? 'correction: ' : 'demonstration: ') + GW.ACTION_WORD[c.action] + '"><b>' + ARROW[c.action] + '</b><span class="w">' +
+               GW.ACTION_WORD[c.action] + '</span><button class="del" data-i="' + i + '" title="Delete this observation" aria-label="Delete observation ' + (i + 1) + '">&times;</button></td>';
+      });
+      html += '<div class="traj"><table class="trajtbl">' + top + '</tr>' + mid + '</tr>' + bot + '</tr></table></div>';
+    }
+    $('trajs').innerHTML = html || '<p class="small">No observations yet.</p>';
     $('trainnote').textContent = S.policy ? '' : 'Not trained yet.';
+    if (S.hover !== null) markHover();
+  }
+  function markHover() {
+    $('trajs').querySelectorAll('.hl').forEach(e => e.classList.remove('hl'));
+    if (S.hover !== null) $('trajs').querySelectorAll('[data-i="' + S.hover + '"]:not(button)').forEach(e => e.classList.add('hl'));
   }
 
   function renderHist() {
@@ -361,13 +458,14 @@
       '</td><td class="' + (h.outcome === 'goal' ? 'ok' : 'warn') + '">' + h.outcome + '</td><td>' + h.steps + '</td><td>' + h.bumps + '</td><td>' + h.cards + '</td></tr>').reverse().join('');
   }
 
-  function render() { draw(); renderSensors(); renderTable(); renderCardList(); renderHist(); }
+  function render() { renderMem(); draw(); renderSensors(); renderTable(); renderTrajectories(); renderHist(); }
 
   // ---------- wiring ----------
   function setMode(mode) {
     S.mode = mode; stopRun();
     $('tab-demo').classList.toggle('on', mode === 'demo'); $('tab-run').classList.toggle('on', mode === 'run');
     $('demoBox').style.display = mode === 'demo' ? '' : 'none'; $('runBox').style.display = mode === 'run' ? '' : 'none'; $('runControls').style.display = mode === 'run' ? '' : 'none';
+    $('sum').open = mode === 'run';
     newEpisode(S.startIdx);
   }
   $('tab-demo').onclick = () => setMode('demo');
@@ -375,16 +473,18 @@
 
   GW.MAPS.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.name + ' (' + m.starts.length + ' starts)'; $('map').appendChild(o); });
   $('map').onchange = (e) => { S.mapIdx = +e.target.value; e.target.blur(); newEpisode(0); };
+  $('mem').oninput = (e) => { S.mem = +e.target.value; if (S.mem > 0) $('sum').open = true; render(); };
+  $('mem').onchange = (e) => e.target.blur();
   $('useGoal').onchange = (e) => { S.useGoal = e.target.checked; e.target.blur(); render(); };
   $('fallback').onchange = (e) => { S.fallback = e.target.value; if (S.policy) S.policy.fallback = S.fallback; e.target.blur(); render(); };
   $('speed').oninput = (e) => { S.speed = +e.target.value; if (S.running) { stopRun(); startRun(); } };
   S.speed = +$('speed').value;
-  $('cardlist').onmouseover = (e) => {
-    const tr = e.target.closest('tr[data-i]'); const i = tr ? +tr.dataset.i : null;
-    if (i !== S.hover) { S.hover = i; draw(); }
+  $('trajs').onmouseover = (e) => {
+    const t = e.target.closest('[data-i]'); const i = t ? +t.dataset.i : null;
+    if (i !== S.hover) { S.hover = i; draw(); markHover(); }
   };
-  $('cardlist').onmouseleave = () => { if (S.hover !== null) { S.hover = null; draw(); } };
-  $('cardlist').onclick = (e) => {
+  $('trajs').onmouseleave = () => { if (S.hover !== null) { S.hover = null; draw(); markHover(); } };
+  $('trajs').onclick = (e) => {
     const b = e.target.closest('button.del'); if (!b) return;
     const i = +b.dataset.i;
     if (i >= 0 && i < S.cards.length) { S.cards.splice(i, 1); S.hover = null; persist(); render(); }
@@ -394,15 +494,15 @@
   $('stepbtn').onclick = (e) => { stopRun(); if (S.ep.over) newEpisode(S.startIdx); cloneTick(); e.target.blur(); };
   $('retry').onclick = (e) => { newEpisode(S.startIdx); e.target.blur(); };
   $('next').onclick = (e) => { newEpisode(S.startIdx + 1); e.target.blur(); };
-  $('clear').onclick = (e) => { if (S.cards.length && !confirm('Delete all ' + S.cards.length + ' cards?')) return; S.cards = []; S.policy = null; S.walkCount = 0; persist(); render(); e.target.blur(); };
+  $('clear').onclick = (e) => { if (S.cards.length && !confirm('Delete all ' + S.cards.length + ' observations?')) return; S.cards = []; S.policy = null; S.walkCount = 0; persist(); render(); e.target.blur(); };
   $('clearhist').onclick = (e) => { S.hist = []; render(); e.target.blur(); };
   $('sample').onclick = (e) => {
     map().starts.forEach((_, i) => { const w = ++S.walkCount; GW.expertCards(map(), i).forEach(c => S.cards.push(Object.assign(c, { walk: w, room: map().name, start: i + 1 }))); });
-    persist(); say('Added scripted expert cards for every start of this room.'); render(); e.target.blur();
+    persist(); say('Added scripted expert observations for every start of this room.'); render(); e.target.blur();
   };
   $('dl').onclick = (e) => {
     const blob = new Blob([JSON.stringify(S.cards)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'navigator-cards.json'; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'navigator-observations.json'; a.click();
     e.target.blur();
   };
   $('ld').onchange = (e) => {
@@ -415,8 +515,8 @@
         const off = S.walkCount;
         ok.forEach(c => { if (c.walk) { c.walk = +c.walk + off; S.walkCount = Math.max(S.walkCount, c.walk); } });
         S.cards = S.cards.concat(ok); persist();
-        say('Loaded ' + ok.length + ' cards.', 'ok'); render();
-      } catch (err) { say('That file is not a card file.', 'warn'); }
+        say('Loaded ' + ok.length + ' observations.', 'ok'); render();
+      } catch (err) { say('That file is not an observations file.', 'warn'); }
       e.target.value = '';
     };
     r.readAsText(f);

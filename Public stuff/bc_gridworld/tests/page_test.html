@@ -27,7 +27,12 @@ document.getElementById('f').onload = async () => {
     check('scripted cards added', S.cards.length > 10);
     const sw = S.cards.slice(nPre).map(c => c.walk);
     check('scripted cards: one new walk per start', new Set(sw).size === 2 && Math.min(...sw) === 3);
-    check('From column shows the walk', d.querySelector('#cardlist tbody').textContent.indexOf('Walk 3') >= 0);
+    check('a trajectory sub-table per attempt', d.querySelectorAll('#trajs table.trajtbl').length === S.cards.reduce((n, c, i) => n + (S.cards.findIndex(x => x.walk === c.walk) === i ? 1 : 0), 0));
+    check('trajectory 3 has its own table', d.getElementById('trajs').textContent.indexOf('Trajectory 3') >= 0);
+    const t1 = d.querySelector('#trajs table.trajtbl');
+    check('first column: empty corner, then the id once', t1.rows[0].cells[0].textContent === '' && t1.rows[1].cells[0].rowSpan === 2 && t1.rows[2].cells.length === t1.rows[0].cells.length - 1);
+    check('top row holds the step numbers', +t1.rows[0].cells[1].textContent === 1);
+    check('middle row shows three sensors per step', t1.rows[1].cells[1].querySelectorAll('.sq').length === 3);
     d.getElementById('tab-run').click();
     check('run tab shows run controls', d.getElementById('runBox').style.display !== 'none');
     d.getElementById('runbtn').click();   // before training: must refuse
@@ -72,26 +77,26 @@ document.getElementById('f').onload = async () => {
     key(w,'ArrowUp');
     check('takeover with box off adds no card', S.cards.length === before + 1);
     // hover a card: the map is told which card, and clearing works
-    const row = d.querySelector('#cardlist tbody tr[data-i]');
+    const row = d.querySelector('#trajs td[data-i]');
     row.dispatchEvent(new w.MouseEvent('mouseover', { bubbles: true }));
     check('hover remembers the card', S.hover === +row.dataset.i);
     check('cards carry step and position', S.cards[0].step === 1 && S.cards[0].pos && S.cards[0].pos.x === 1);
-    check('From column shows the step', d.querySelector('#cardlist tbody').textContent.indexOf('step') >= 0);
-    d.getElementById('cardlist').dispatchEvent(new w.MouseEvent('mouseleave'));
+        d.getElementById('trajs').dispatchEvent(new w.MouseEvent('mouseleave'));
     check('hover clears', S.hover === null);
     // delete one card with its x: it disappears, the others stay, and the table is marked out of date
     d.getElementById('train').click();
     check('trained again', S.policy.rev === S.rev && d.getElementById('stale').style.display === 'none');
     const nBefore = S.cards.length, victim = S.cards[0];
-    const xs = d.querySelectorAll('#cardlist button.del');
+    const xs = d.querySelectorAll('#trajs button.del');
     check('one x per card', xs.length === nBefore);
-    d.querySelector('#cardlist button.del[data-i="0"]').click();
+    d.querySelector('#trajs button.del[data-i="0"]').click();
     check('x removes exactly that card', S.cards.length === nBefore - 1 && S.cards[0] !== victim);
     check('delete marks the table out of date', d.getElementById('stale').style.display === 'block');
     key(w,'ArrowUp'); d.getElementById('retry').click();
     d.getElementById('train').click();
     check('retrain clears the warning', d.getElementById('stale').style.display === 'none');
-    check('train button is inside the cards panel', d.getElementById('train').closest('.panel').textContent.indexOf('THE CARDS') >= 0 || d.getElementById('train').closest('.panel').querySelector('h2').textContent.toLowerCase().indexOf('cards') >= 0);
+    check('train button is inside the observations panel', d.getElementById('train').closest('.panel').querySelector('h2').textContent.toLowerCase().indexOf('observations') >= 0);
+    check('no page text still says card', !/\bcards?\b/i.test(d.body.innerText));
     // goal sensor toggle gives 32 rows
     d.getElementById('useGoal').click();
     check('32 rows with goal sensor', d.querySelectorAll('#tbl tbody tr').length === 32);
@@ -102,6 +107,33 @@ document.getElementById('f').onload = async () => {
     const m = d.getElementById('map'); m.value = '1'; m.dispatchEvent(new w.Event('change'));
     check('cards kept across rooms', S.cards.length === keep && keep > 0);
     check('canvas resized to the classroom', d.getElementById('cv').width === 14 * 40);
+    // memory slider: ladder appears, cards carry history, policy goes stale when memory changes, full trajectory replays
+    d.getElementById('tab-demo').click();
+    const mem = d.getElementById('mem');
+    check('ladder hidden at memory 0', d.getElementById('ladderBox').style.display === 'none');
+    w.confirm = () => true;
+    d.getElementById('clear').click();
+    m.value = '0'; m.dispatchEvent(new w.Event('change'));
+    d.getElementById('sample').click();
+    check('scripted cards carry history', S.cards.length > 5 && Array.isArray(S.cards[3].hist) && S.cards[3].hist.length === 3);
+    mem.value = '9'; mem.dispatchEvent(new w.Event('input'));
+    check('slider shows the ladder', d.getElementById('ladderBox').style.display !== 'none');
+    check('label says full trajectory', d.getElementById('memlabel').textContent === 'full trajectory');
+    d.getElementById('tab-run').click();
+    d.getElementById('train').click();
+    check('policy remembers its memory', S.policy.mem === 9 && S.policy.k === Infinity);
+    mem.value = '2'; mem.dispatchEvent(new w.Event('input'));
+    check('changing memory marks the table out of date', d.getElementById('stale').style.display === 'block');
+    mem.value = '9'; mem.dispatchEvent(new w.Event('input'));
+    d.getElementById('retry').click();
+    d.getElementById('speed').value = 10; d.getElementById('speed').dispatchEvent(new w.Event('input'));
+    d.getElementById('runbtn').click();
+    for (let i = 0; i < 80 && !S.ep.over; i++) await sleep(100);
+    check('full-trajectory clone reaches the goal', S.ep.outcome === 'goal');
+    check('ladder has a used row', d.querySelectorAll('#ladder tr.used').length === 1);
+    mem.value = '0'; mem.dispatchEvent(new w.Event('input'));
+    check('ladder hides again at memory 0', d.getElementById('ladderBox').style.display === 'none');
+    d.getElementById('tab-run').click();
     // clear
     w.confirm = () => true;
     d.getElementById('clear').click();
